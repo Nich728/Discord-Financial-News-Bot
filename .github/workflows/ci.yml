@@ -1,0 +1,77 @@
+# CI: lint + tests on every pull request and push to main.
+# CD: after tests pass on main, deploy to the server over SSH.
+#
+# Deploy needs these repository secrets, all in the "production" environment
+# (Settings → Environments → production). See README → CI/CD for setup.
+#   DEPLOY_HOST         server public IP
+#   DEPLOY_SSH_KEY      private key whose public half is pinned to deploy.sh
+#   DEPLOY_KNOWN_HOSTS  the server's host key line, so SSH can verify it
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button: re-deploy main without a new commit
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      # Dummy values so modules import; tests never call real APIs.
+      ANTHROPIC_API_KEY: ci-dummy
+      DISCORD_BOT_TOKEN: ci-dummy
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12" # same as the server (Ubuntu 24.04)
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Tests
+        run: pytest -q
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment: production
+    # Never run two deploys at once; queue the newer one instead of cancelling.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+            echo "::error::Deploy secrets are missing. See README → CI/CD."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # The server's authorized_keys forces this key to run deploy/deploy.sh,
+          # so no remote command is passed here.
+          ssh -T -i ~/.ssh/deploy_key \
+              -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=20 \
+              "botuser@$DEPLOY_HOST"

@@ -12,3 +12,7 @@ Discord Bot Token.txt
 *token*.txt
 *Token*.txt
 *secret*
+
+# SSH keys (e.g. the GitHub Actions deploy key) — never commit these
+*deploy_key*
+id_ed25519*
