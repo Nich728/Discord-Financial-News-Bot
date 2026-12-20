@@ -1,0 +1,4 @@
+# Test/lint tools for CI and local checks (not needed on the server).
+-r requirements.txt
+pytest>=8.0
+ruff>=0.6
