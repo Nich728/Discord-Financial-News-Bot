@@ -1,4 +1,6 @@
 """Builds Discord embeds for prices, news analysis, and TA ratings."""
+import re
+
 import discord
 
 SENTIMENT_COLORS = {
@@ -40,46 +42,40 @@ def build_price_embed(p: dict) -> discord.Embed:
     return embed
 
 
-def build_news_embed(article: dict, analysis: dict, jev: dict = None,
-                     trigger: str = None, routed_by: str = None) -> discord.Embed:
-    sentiment = (analysis.get("sentiment") or "neutral").lower()
+def _headline(title: str, url: str) -> str:
+    """Headline as a large linked heading.
+
+    Embed titles have a fixed, small size, so this goes in the description,
+    where Discord renders markdown headings.
+    """
+    text = re.sub(r"([\\*_~`|\[\]])", r"\\\1", " ".join(title.split())[:256])
+    # A raw ")" or space would end the markdown link early.
+    url = url.replace("(", "%28").replace(")", "%29").replace(" ", "%20")
+    return f"# [{text}]({url})"
+
+
+def build_news_embed(article: dict, analysis: dict, jev: dict = None) -> discord.Embed:
+    sentiment = (analysis.get("sentiment") or "").lower()
     embed = discord.Embed(
-        title=article["title"][:256],
-        url=article["url"],
-        description=analysis.get("summary", "")[:2000],
+        description=_headline(article["title"], article["url"]),
         color=SENTIMENT_COLORS.get(sentiment, 0x95A5A6),
     )
-    embed.add_field(name="Sentiment", value=sentiment.title(), inline=True)
-    haiku_impact = (analysis.get("impact") or "?").lower()
-    if trigger is None:
-        embed.add_field(name="Impact", value=haiku_impact.title(), inline=True)
-    else:
-        # Jev shadow trial: show both verdicts side by side for comparison.
-        embed.add_field(name="Impact (Haiku)", value=haiku_impact.title(), inline=True)
-        if jev:
-            mark = "✅" if jev["impact"] == haiku_impact else "⚠️"
-            jev_value = f"{jev['impact'].title()} ({jev['confidence']:.2f}) {mark}"
-        else:
-            jev_value = "unavailable"
-        embed.add_field(name="Impact (Jev)", value=jev_value, inline=True)
+    if sentiment:
+        embed.add_field(name="Sentiment", value=sentiment.title(), inline=True)
+    if jev:
+        embed.add_field(
+            name="Impact",
+            value=f"{jev['impact'].title()} ({jev['confidence']:.2f})",
+            inline=True,
+        )
     tickers = analysis.get("tickers") or []
     if tickers:
         embed.add_field(name="Tickers", value=", ".join(tickers[:8]), inline=True)
-    market_impact = analysis.get("market_impact") or analysis.get("rationale")
-    if market_impact:
-        embed.add_field(name="How it impacts the market", value=market_impact[:1024], inline=False)
-    footer = f"{article.get('source', '')} • Not financial advice"
-    if trigger is not None:
-        # Show how the channel was chosen, so Jev's routing can be judged.
-        if routed_by == "jev" and jev:
-            routing = f" • Channel: {jev['market']} (jev {jev['market_confidence']:.2f})"
-        else:
-            routing = " • Channel: feed fallback"
-        footer = (
-            f"{article.get('source', '')} • Posted by: {trigger}{routing}"
-            " • Not financial advice"
-        )
-    embed.set_footer(text=footer)
+    footer = article.get("source", "")
+    if jev:
+        # Show Jev's confidence in the channel it picked, to judge its routing.
+        footer += f" • Channel: {jev['market']} ({jev['market_confidence']:.2f})"
+    embed.set_footer(text=f"{footer} • Not financial advice")
     return embed
 
 

@@ -19,7 +19,7 @@ from discord.ext import commands
 
 import config
 from scheduler import setup_scheduler
-from services import analysis, market_context, news, prices, publisher, technical
+from services import analysis, jev, news, prices, publisher, technical
 from storage import db
 
 
@@ -103,18 +103,11 @@ async def news_cmd(interaction: discord.Interaction, market: app_commands.Choice
     if not articles:
         await interaction.followup.send("No news found right now — try again shortly.")
         return
-    market_ctx = await asyncio.to_thread(market_context.build_context)
-    sent = 0
     for article in articles[:3]:
-        result = await asyncio.to_thread(analysis.analyze_article, article, market_ctx)
-        if result is None:
-            continue  # analysis unavailable (e.g. API overloaded) — skip it
-        await interaction.followup.send(embed=publisher.build_news_embed(article, result))
-        sent += 1
-    if sent == 0:
+        jev_result = await asyncio.to_thread(jev.classify, article)
+        tags = await asyncio.to_thread(analysis.analyze_article, article)
         await interaction.followup.send(
-            "Couldn't analyze the latest headlines right now (the API may be "
-            "temporarily overloaded). Try again in a minute."
+            embed=publisher.build_news_embed(article, tags, jev_result)
         )
 
 

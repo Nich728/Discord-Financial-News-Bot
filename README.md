@@ -1,7 +1,7 @@
 # Discord Financial News Bot
 
 Monitors news impacting **US stocks**, **Indonesian (IDX) stocks**, and **crypto**, uses
-Claude to judge market impact, and auto-posts only the significant stories to per-market
+Jev (TypeSafe) to judge market impact, and auto-posts only the significant stories to per-market
 Discord channels — plus on-demand price and technical-rating commands.
 
 ## Features
@@ -9,7 +9,7 @@ Discord channels — plus on-demand price and technical-rating commands.
 - **Auto-push news** — polls RSS feeds every N minutes and posts only **high-impact**
   stories (macro data, central-bank decisions, geopolitical shocks, major corporate news)
   as clean embeds, de-duplicated so you never see the same story twice.
-- **Three-stage cost filter** (see below) keeps LLM spend low.
+- **Multi-stage cost filter** (see below) keeps LLM spend low.
 - **Slash commands:**
   - `/ping` — health check
   - `/price <symbol> [market]` — current price (e.g. `AAPL`, `BBCA` + market `id`, `BTC`)
@@ -20,23 +20,26 @@ Discord channels — plus on-demand price and technical-rating commands.
 
 ## How the filtering pipeline works
 
-Each poll runs a funnel designed to spend as little on the LLM as possible:
+Each poll runs a funnel designed to spend as little as possible:
 
 ```
-Fetch RSS  →  Keyword gate  →  Stage 1: batched classify  →  Stage 2: full summary  →  post
- (free)         (free)              (cheap, 1 call)            (only high-impact)
+Fetch RSS  →  Keyword gate  →  Jev: impact + channel  →  Haiku: duplicates  →  Haiku: tags  →  post
+ (free)         (free)           (per article)            (1 call, hits only)   (per post)
 ```
 
 1. **Keyword gate** (`services/prefilter.py`) — a local word-boundary match against
-   `PREFILTER_KEYWORDS`. Obvious noise is dropped at **zero cost**.
-2. **Stage 1 — classify** — all survivors are rated `high`/`medium`/`low` in **one** batched
-   Claude call with tiny output per item.
-3. **Stage 2 — summarize** — only articles meeting `MIN_IMPACT` get the full (pricier)
-   summary + sentiment + rationale, then get posted.
+   `PREFILTER_KEYWORDS`. Obvious noise is dropped at **zero cost**. Trusted sources skip it.
+2. **Jev** (`services/jev.py`) — rates each survivor `high`/`medium`/`low` and picks its
+   channel. Only articles meeting `MIN_IMPACT` (`TRUSTED_MIN_IMPACT` for trusted sources)
+   continue. If Jev is unavailable, articles wait and are retried next poll.
+3. **Duplicates** — **one** batched Claude call drops stories already posted by another outlet.
+4. **Tags** — Claude adds sentiment and tickers to each article being posted.
+
+Articles past `MAX_ARTICLES_PER_POLL` are carried over to the next poll.
 
 Each poll logs the funnel:
 ```
-[scheduler] us: fetched 75, gate-dropped 60, classified 15, summarized 1, posted 1
+[scheduler] us: fetched 75, gate-dropped 60, rated 15, passed 2, duplicates 1, posted 1
 ```
 
 ## Data sources
@@ -46,7 +49,8 @@ Each poll logs the funnel:
 | US + IDX prices | yfinance (Yahoo Finance) | No |
 | Crypto prices | CoinGecko | No (optional key for higher limits) |
 | News | Outlet RSS + **Google News RSS search** (incl. Bloomberg via `site:` filter) | **No** |
-| Analysis | Claude (Haiku by default) | Yes (Anthropic) |
+| Impact + channel | Jev | Yes (TypeSafe) |
+| Duplicates, sentiment, tickers | Claude (Haiku by default) | Yes (Anthropic) |
 | Technical rating | TradingView via `tradingview-ta` (unofficial) | No |
 
 News requires **no API keys** — Google News RSS provides keyword-scoped, real-time results
@@ -65,7 +69,7 @@ across many outlets with no rate limits.
    ```powershell
    copy .env.example .env
    ```
-   Required: `DISCORD_BOT_TOKEN`, `ANTHROPIC_API_KEY`, and the three `CHANNEL_ID_*` values.
+   Required: `DISCORD_BOT_TOKEN`, `ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY`, and the three `CHANNEL_ID_*` values.
 
 3. **Run the bot:**
    ```powershell
@@ -81,13 +85,13 @@ then polls on the configured interval.
 |---|---|---|
 | `POLL_INTERVAL_MINUTES` | 15 | How often to poll for news |
 | `MAX_ARTICLES_PER_POLL` | 3 | Max articles **posted** per market per poll |
-| `MAX_SCAN_PER_POLL` | 15 | Max articles **classified** per market per poll (bounds cost) |
+| `MAX_SCAN_PER_POLL` | 15 | Max articles **rated** per market per poll (bounds cost) |
 | `MIN_IMPACT` | `high` | Only post at/above this impact (`high`/`medium`/`low`) |
 | `PREFILTER_ENABLED` | `true` | The free keyword gate; `false` = analyze everything |
 | `PREFILTER_KEYWORDS` | built-in list | Optional comma-separated override |
 | `AUDIT_GATE` | `false` | QA mode — see below |
 | `AUDIT_MAX` | 10 | Max gate-dropped articles audited per market per poll |
-| `ANALYSIS_MODEL` | `claude-haiku-4-5` | Swap to `claude-sonnet-5` for deeper analysis |
+| `ANALYSIS_MODEL` | `claude-haiku-4-5` | Claude model for duplicates + tags |
 | `DB_PATH` | `bot.db` | SQLite file for de-dup + watchlist |
 
 ### Tuning the keyword gate (`AUDIT_GATE`)
@@ -268,7 +272,7 @@ pass before merging* → select **test**, so a PR with failing tests can't be me
 - **Feeds and queries** live at the top of `services/news.py` — add outlets with a
   `site:example.com` Google News query, or drop in more RSS URLs.
 - **Cost:** with the gate + two-stage funnel, typical spend is a few dollars a month on
-  Haiku. Watch the `gate-dropped` vs `summarized` counts to see the savings.
+  Haiku. Watch the `gate-dropped` vs `passed` counts to see the savings.
 - **Timeouts:** every feed request (15s) and LLM call (60s) is bounded so one dead server
   can't stall the scheduler.
 
@@ -284,7 +288,8 @@ services/
   prices.py         # yfinance + CoinGecko
   news.py           # outlet RSS + Google News RSS aggregation
   prefilter.py      # free keyword gate
-  analysis.py       # Claude classify (stage 1) + summary (stage 2)
+  jev.py            # Jev: impact rating + channel
+  analysis.py       # Claude: duplicate detection + sentiment/ticker tags
   technical.py      # TradingView rating (optional)
   publisher.py      # Discord embeds
 storage/
