@@ -5,8 +5,6 @@ import pytest
 
 from services import analysis
 
-BLANK = {"sentiment": "", "tickers": []}
-
 
 @pytest.fixture
 def fake_claude(monkeypatch):
@@ -23,41 +21,6 @@ def fake_claude(monkeypatch):
         analysis, "_client", SimpleNamespace(messages=SimpleNamespace(create=create))
     )
     return state
-
-
-# ---- _parse (sentiment + tickers) ----
-
-def test_parse_plain_json_fills_defaults():
-    assert analysis._parse('{"sentiment": "bullish"}') == {"sentiment": "bullish", "tickers": []}
-
-
-def test_parse_strips_code_fence():
-    out = analysis._parse('```json\n{"sentiment": "bearish", "tickers": ["AAPL"]}\n```')
-    assert out == {"sentiment": "bearish", "tickers": ["AAPL"]}
-
-
-def test_parse_finds_json_after_preamble():
-    assert analysis._parse('Here you go:\n{"sentiment": "neutral"}')["sentiment"] == "neutral"
-
-
-def test_parse_garbage_gives_blank_tags():
-    assert analysis._parse("not json at all") == BLANK
-
-
-# ---- analyze_article ----
-
-def test_analyze_article(fake_claude):
-    fake_claude.reply = '{"sentiment": "bullish", "tickers": ["SPY"]}'
-    out = analysis.analyze_article({"title": "Fed cuts rates", "source": "Reuters"})
-    assert out == {"sentiment": "bullish", "tickers": ["SPY"]}
-    prompt = fake_claude.sent["messages"][0]["content"]
-    assert "Headline: Fed cuts rates" in prompt
-    assert "(no snippet)" in prompt
-
-
-def test_analyze_article_api_failure_gives_blank_tags(fake_claude):
-    fake_claude.reply = RuntimeError("overloaded")
-    assert analysis.analyze_article({"title": "x"}) == BLANK
 
 
 # ---- duplicate detection ----

@@ -105,8 +105,6 @@ async def poll_market(bot, market: str):
         if posted >= config.MAX_ARTICLES_PER_POLL:
             continue  # stays unseen, so it gets its turn next poll
 
-        tags = await asyncio.to_thread(analysis.analyze_article, article)
-
         # Route to the channel matching the article's actual topic, not the
         # feed it came from (so e.g. a crypto story from an Indonesian feed
         # lands in the crypto channel).
@@ -115,7 +113,7 @@ async def poll_market(bot, market: str):
         db.mark_seen(article["url"])
         try:
             await target_channel.send(
-                embed=publisher.build_news_embed(article, tags, jev_result)
+                embed=publisher.build_news_embed(article, jev_result)
             )
             posted += 1
             if target_market != market:

@@ -23,8 +23,8 @@ Discord channels — plus on-demand price and technical-rating commands.
 Each poll runs a funnel designed to spend as little as possible:
 
 ```
-Fetch RSS  →  Keyword gate  →  Jev: impact + channel  →  Haiku: duplicates  →  Haiku: tags  →  post
- (free)         (free)           (per article)            (1 call, hits only)   (per post)
+Fetch RSS  →  Keyword gate  →  Jev: impact + channel  →  Haiku: duplicates  →  post
+ (free)         (free)           (per article)            (1 call, hits only)
 ```
 
 1. **Keyword gate** (`services/prefilter.py`) — a local word-boundary match against
@@ -33,7 +33,8 @@ Fetch RSS  →  Keyword gate  →  Jev: impact + channel  →  Haiku: duplicates
    channel. Only articles meeting `MIN_IMPACT` (`TRUSTED_MIN_IMPACT` for trusted sources)
    continue. If Jev is unavailable, articles wait and are retried next poll.
 3. **Duplicates** — **one** batched Claude call drops stories already posted by another outlet.
-4. **Tags** — Claude adds sentiment and tickers to each article being posted.
+
+Each post is the linked headline, with the source and Jev's ratings in the footer.
 
 Articles past `MAX_ARTICLES_PER_POLL` are carried over to the next poll.
 
@@ -50,7 +51,7 @@ Each poll logs the funnel:
 | Crypto prices | CoinGecko | No (optional key for higher limits) |
 | News | Outlet RSS + **Google News RSS search** (incl. Bloomberg via `site:` filter) | **No** |
 | Impact + channel | Jev | Yes (TypeSafe) |
-| Duplicates, sentiment, tickers | Claude (Haiku by default) | Yes (Anthropic) |
+| Duplicate detection | Claude (Haiku by default) | Yes (Anthropic) |
 | Technical rating | TradingView via `tradingview-ta` (unofficial) | No |
 
 News requires **no API keys** — Google News RSS provides keyword-scoped, real-time results
@@ -91,7 +92,7 @@ then polls on the configured interval.
 | `PREFILTER_KEYWORDS` | built-in list | Optional comma-separated override |
 | `AUDIT_GATE` | `false` | QA mode — see below |
 | `AUDIT_MAX` | 10 | Max gate-dropped articles audited per market per poll |
-| `ANALYSIS_MODEL` | `claude-haiku-4-5` | Claude model for duplicates + tags |
+| `ANALYSIS_MODEL` | `claude-haiku-4-5` | Claude model for duplicate detection |
 | `DB_PATH` | `bot.db` | SQLite file for de-dup + watchlist |
 
 ### Tuning the keyword gate (`AUDIT_GATE`)
@@ -289,7 +290,7 @@ services/
   news.py           # outlet RSS + Google News RSS aggregation
   prefilter.py      # free keyword gate
   jev.py            # Jev: impact rating + channel
-  analysis.py       # Claude: duplicate detection + sentiment/ticker tags
+  analysis.py       # Claude: duplicate detection
   technical.py      # TradingView rating (optional)
   publisher.py      # Discord embeds
 storage/

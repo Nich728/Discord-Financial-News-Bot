@@ -41,9 +41,6 @@ def poll(temp_db, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MAX_ARTICLES_PER_POLL", 3)
     monkeypatch.setattr(config, "AUDIT_GATE", False)
     monkeypatch.setattr(scheduler.prefilter, "is_relevant", lambda a: True)
-    monkeypatch.setattr(
-        scheduler.analysis, "analyze_article", lambda a: {"sentiment": "", "tickers": []}
-    )
 
     def run(articles, ratings, flags=lambda hits, recent: [False] * len(hits)):
         monkeypatch.setattr(scheduler.news, "fetch_all", lambda m: articles)

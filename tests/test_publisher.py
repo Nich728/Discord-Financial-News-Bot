@@ -1,25 +1,18 @@
 from services import publisher
 
 ARTICLE = {"title": "Fed cuts rates", "url": "https://example.com/fed", "source": "Reuters"}
-TAGS = {"sentiment": "bullish", "tickers": ["SPY"]}
 JEV = {"impact": "high", "confidence": 0.87, "market": "us", "market_confidence": 0.93}
 
 
-def fields(embed):
-    return {f.name: f.value for f in embed.fields}
-
-
-def test_news_embed():
-    embed = publisher.build_news_embed(ARTICLE, TAGS, JEV)
+def test_news_embed_is_just_the_headline():
+    embed = publisher.build_news_embed(ARTICLE, JEV)
     assert embed.description == "# [Fed cuts rates](https://example.com/fed)"
-    assert fields(embed) == {"Sentiment": "Bullish", "Impact": "High (0.87)", "Tickers": "SPY"}
-    assert embed.footer.text == "Reuters • Channel: us (0.93) • Not financial advice"
+    assert not embed.fields
+    assert embed.footer.text == "Reuters • Impact: high (0.87) • Channel: us (0.93)"
 
 
-def test_unknown_parts_are_left_out():
-    embed = publisher.build_news_embed(ARTICLE, {"sentiment": "", "tickers": []}, None)
-    assert fields(embed) == {}
-    assert embed.footer.text == "Reuters • Not financial advice"
+def test_news_embed_without_jev():
+    assert publisher.build_news_embed(ARTICLE).footer.text == "Reuters"
 
 
 def test_headline_escapes_markdown_and_url():

@@ -105,9 +105,8 @@ async def news_cmd(interaction: discord.Interaction, market: app_commands.Choice
         return
     for article in articles[:3]:
         jev_result = await asyncio.to_thread(jev.classify, article)
-        tags = await asyncio.to_thread(analysis.analyze_article, article)
         await interaction.followup.send(
-            embed=publisher.build_news_embed(article, tags, jev_result)
+            embed=publisher.build_news_embed(article, jev_result)
         )
 
 

@@ -1,4 +1,4 @@
-"""Claude-powered news analysis: sentiment/ticker tagging + duplicate detection.
+"""Claude-powered duplicate detection for news headlines.
 
 Impact and channel are decided by Jev (services/jev.py), not here. Uses Haiku by
 default (cheap, fast). Asks for JSON and parses it defensively so a stray code
@@ -15,72 +15,6 @@ import config
 # max_retries handles transient 429/5xx (incl. 529 "overloaded") automatically
 # with exponential backoff before an exception ever reaches us.
 _client = Anthropic(api_key=config.ANTHROPIC_API_KEY, timeout=60.0, max_retries=5)
-
-SYSTEM = (
-    "You are a financial news analyst. Tag a news item with its likely market "
-    "sentiment and the tickers it affects. You are informational only and never "
-    "give financial advice."
-)
-
-_PROMPT = """Headline: {title}
-Source: {source}
-Snippet: {description}
-Market: {market}
-
-Respond with ONLY a JSON object (no prose, no code fences) with these keys:
-- "sentiment": one of "bullish", "bearish", "neutral"
-- "tickers": array of affected ticker symbols (may be empty)"""
-
-# Blank sentiment = unknown; the embed then leaves the field out.
-_DEFAULT = {
-    "sentiment": "",
-    "tickers": [],
-}
-
-
-def _parse(text: str) -> dict:
-    text = text.strip()
-    # Strip ```json ... ``` fences if present.
-    text = re.sub(r"^```(?:json)?|```$", "", text, flags=re.MULTILINE).strip()
-    try:
-        return {**_DEFAULT, **json.loads(text)}
-    except Exception:  # noqa: BLE001
-        match = re.search(r"\{.*\}", text, re.DOTALL)
-        if match:
-            try:
-                return {**_DEFAULT, **json.loads(match.group(0))}
-            except Exception:  # noqa: BLE001
-                pass
-    return dict(_DEFAULT)
-
-
-def analyze_article(article: dict) -> dict:
-    """Sentiment + affected tickers for a single article.
-
-    These are extras on the post, so a failed call returns blank tags rather
-    than blocking the article.
-    """
-    prompt = _PROMPT.format(
-        title=article.get("title", ""),
-        source=article.get("source", ""),
-        description=article.get("description", "") or "(no snippet)",
-        market=article.get("market", ""),
-    )
-    try:
-        resp = _client.messages.create(
-            model=config.ANALYSIS_MODEL,
-            max_tokens=200,
-            system=SYSTEM,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        text = "".join(b.text for b in resp.content if b.type == "text")
-        return _parse(text)
-    except Exception as e:  # noqa: BLE001
-        print(f"[analysis] tagging failed: {e}")
-        return dict(_DEFAULT)
-
-
-# ---- Semantic de-duplication ----
 
 _DEDUPE_SYSTEM = (
     "You identify duplicate news headlines — different articles covering the "

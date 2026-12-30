@@ -3,11 +3,7 @@ import re
 
 import discord
 
-SENTIMENT_COLORS = {
-    "bullish": 0x2ECC71,
-    "bearish": 0xE74C3C,
-    "neutral": 0x95A5A6,
-}
+NEWS_COLOR = 0x3498DB
 RECOMMENDATION_COLORS = {
     "STRONG_BUY": 0x27AE60,
     "BUY": 0x2ECC71,
@@ -54,28 +50,18 @@ def _headline(title: str, url: str) -> str:
     return f"# [{text}]({url})"
 
 
-def build_news_embed(article: dict, analysis: dict, jev: dict = None) -> discord.Embed:
-    sentiment = (analysis.get("sentiment") or "").lower()
+def build_news_embed(article: dict, jev: dict = None) -> discord.Embed:
     embed = discord.Embed(
-        description=_headline(article["title"], article["url"]),
-        color=SENTIMENT_COLORS.get(sentiment, 0x95A5A6),
+        description=_headline(article["title"], article["url"]), color=NEWS_COLOR
     )
-    if sentiment:
-        embed.add_field(name="Sentiment", value=sentiment.title(), inline=True)
-    if jev:
-        embed.add_field(
-            name="Impact",
-            value=f"{jev['impact'].title()} ({jev['confidence']:.2f})",
-            inline=True,
-        )
-    tickers = analysis.get("tickers") or []
-    if tickers:
-        embed.add_field(name="Tickers", value=", ".join(tickers[:8]), inline=True)
     footer = article.get("source", "")
     if jev:
-        # Show Jev's confidence in the channel it picked, to judge its routing.
-        footer += f" • Channel: {jev['market']} ({jev['market_confidence']:.2f})"
-    embed.set_footer(text=f"{footer} • Not financial advice")
+        # Jev's verdicts and confidence, small, so its accuracy can be judged.
+        footer += (
+            f" • Impact: {jev['impact']} ({jev['confidence']:.2f})"
+            f" • Channel: {jev['market']} ({jev['market_confidence']:.2f})"
+        )
+    embed.set_footer(text=footer)
     return embed
 
 
