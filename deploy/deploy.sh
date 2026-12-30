@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Update the bot to the latest main and restart it. Runs ON THE SERVER as botuser.
 #
-# Called by GitHub Actions over SSH (see .github/workflows/ci.yml): the CI key
+# Called by GitHub Actions over SSH (see .github/workflows/cd.yml): the CI key
 # in ~botuser/.ssh/authorized_keys is pinned to this script with a forced
 # command, so that key can only ever trigger a deploy. You can also run it by
 # hand:  sudo -iu botuser ~/Discord-Financial-News-Bot/deploy/deploy.sh
