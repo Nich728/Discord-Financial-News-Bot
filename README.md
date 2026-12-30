@@ -186,6 +186,81 @@ sudo systemctl restart discordbot
 > Only run **one** instance. If the bot is also running on your PC, stop it — two instances
 > post duplicate alerts to the same channels.
 
+Once CI/CD is set up (below), merging to `main` does all of this automatically. To update by
+hand anyway: `sudo -iu botuser ~/Discord-Financial-News-Bot/deploy/deploy.sh`.
+
+## CI/CD (GitHub Actions)
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every
+push to `main`:
+
+1. **test**: `ruff check .` (real errors only: syntax, undefined names, unused imports) and
+   `pytest` (parsers, keyword gate, dedup, DB, embeds; no network or API keys needed).
+2. **deploy** (pushes to `main` only, after tests pass): SSHes into the server as `botuser`,
+   which runs [`deploy/deploy.sh`](deploy/deploy.sh): fast-forward to `origin/main`,
+   `pip install -r requirements.txt`, restart the service, then fail the job if the bot
+   isn't running cleanly 20 seconds later (the job log shows the service's last log lines).
+
+A failed deploy leaves the new code in place with the error in the job log. Fix forward, or
+revert the commit on GitHub; the revert merges to `main` and redeploys. **Actions → CI →
+Run workflow** on `main` redeploys without a new commit.
+
+Run the same checks locally before pushing:
+```bash
+pip install -r requirements-dev.txt
+ruff check .
+pytest -q
+```
+
+### One-time setup
+
+**1. On your PC**, create a key used only by GitHub Actions. Keep it outside the repo, and
+press Enter twice at the passphrase prompt (Actions can't type one):
+```bash
+ssh-keygen -t ed25519 -C "github-actions-deploy" -f ~/.ssh/github_actions_deploy
+```
+This makes `github_actions_deploy` (private) and `github_actions_deploy.pub` (public).
+
+**2. On the server, as `ubuntu`** (an admin user), allow `botuser` to restart the service and
+read its logs, and nothing else:
+```bash
+echo 'botuser ALL=(root) NOPASSWD: /usr/bin/systemctl restart discordbot' | sudo tee /etc/sudoers.d/discordbot-deploy
+sudo chmod 440 /etc/sudoers.d/discordbot-deploy
+sudo visudo -c                                # must print "parsed OK"
+sudo usermod -aG systemd-journal botuser
+```
+
+**3. On the server**, authorize the key for `botuser`, pinned to the deploy script. `restrict`
+turns off port forwarding, shells and PTYs, and `command=` means this key can only ever run
+`deploy.sh`, whatever the client asks for:
+```bash
+sudo -iu botuser
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+echo 'restrict,command="/home/botuser/Discord-Financial-News-Bot/deploy/deploy.sh" <PASTE github_actions_deploy.pub HERE>' >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys
+exit
+```
+
+**4. On the server**, print the host key line for GitHub to verify the server with:
+```bash
+echo "<SERVER_IP> $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"
+```
+
+**5. On GitHub**: **Settings → Environments → New environment** named `production`, then add
+three environment secrets:
+
+| Secret | Value |
+|---|---|
+| `DEPLOY_HOST` | the server's public IP |
+| `DEPLOY_SSH_KEY` | the full contents of `github_actions_deploy` (the private key, incl. the BEGIN/END lines) |
+| `DEPLOY_KNOWN_HOSTS` | the line printed in step 4 |
+
+Then delete both `github_actions_deploy` files from your PC; GitHub holds the only copy it
+needs. If the key ever leaks, remove its line from `~botuser/.ssh/authorized_keys`.
+
+**6. Recommended:** **Settings → Branches → Add rule** for `main` → *Require status checks to
+pass before merging* → select **test**, so a PR with failing tests can't be merged.
+
 ## Notes
 
 - **First run** posts up to `MAX_ARTICLES_PER_POLL` recent items per market, then only
@@ -216,4 +291,8 @@ storage/
   db.py             # SQLite: seen-articles cache + watchlist
 deploy/
   discordbot.service  # systemd unit for 24/7 VPS hosting
+  deploy.sh           # server-side update + restart (run by CD)
+tests/              # pytest suite (no network)
+.github/workflows/
+  ci.yml            # lint + tests on PRs; deploy on merge to main
 ```

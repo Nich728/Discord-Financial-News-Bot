@@ -1,0 +1,14 @@
+# Tool config only (the bot isn't packaged). Used by CI and local runs.
+
+[tool.ruff]
+target-version = "py312"
+extend-exclude = [".venv", "venv"]
+
+[tool.ruff.lint]
+# Real errors only: syntax errors (E9) and pyflakes (F: undefined names,
+# unused imports/variables). Style rules are deliberately left off.
+select = ["E9", "F"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
