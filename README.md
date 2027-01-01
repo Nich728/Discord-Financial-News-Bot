@@ -191,18 +191,17 @@ hand anyway: `sudo -iu botuser ~/Discord-Financial-News-Bot/deploy/deploy.sh`.
 
 ## CI/CD (GitHub Actions)
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every
-push to `main`:
-
-1. **test**: `ruff check .` (real errors only: syntax, undefined names, unused imports) and
-   `pytest` (parsers, keyword gate, dedup, DB, embeds; no network or API keys needed).
-2. **deploy** (pushes to `main` only, after tests pass): SSHes into the server as `botuser`,
-   which runs [`deploy/deploy.sh`](deploy/deploy.sh): fast-forward to `origin/main`,
-   `pip install -r requirements.txt`, restart the service, then fail the job if the bot
-   isn't running cleanly 20 seconds later (the job log shows the service's last log lines).
+- **CI** ([`ci.yml`](.github/workflows/ci.yml)) runs on every pull request: `ruff check .`
+  (real errors only: syntax, undefined names, unused imports) and `pytest` (no network or API
+  keys needed). `main` is protected, so a PR can't be merged until this passes.
+- **CD** ([`cd.yml`](.github/workflows/cd.yml)) runs when a PR is merged into `main`. It SSHes
+  into the server as `botuser`, which runs [`deploy/deploy.sh`](deploy/deploy.sh):
+  fast-forward to `origin/main`, `pip install -r requirements.txt`, restart the service, then
+  fail the job if the bot isn't running cleanly 20 seconds later (the job log shows the
+  service's last log lines).
 
 A failed deploy leaves the new code in place with the error in the job log. Fix forward, or
-revert the commit on GitHub; the revert merges to `main` and redeploys. **Actions → CI →
+revert the commit on GitHub; the revert merges to `main` and redeploys. **Actions → CD →
 Run workflow** on `main` redeploys without a new commit.
 
 Run the same checks locally before pushing:
@@ -294,5 +293,6 @@ deploy/
   deploy.sh           # server-side update + restart (run by CD)
 tests/              # pytest suite (no network)
 .github/workflows/
-  ci.yml            # lint + tests on PRs; deploy on merge to main
+  ci.yml            # lint + tests on pull requests
+  cd.yml            # deploy when a PR is merged to main
 ```

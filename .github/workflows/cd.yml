@@ -1,0 +1,48 @@
+# Deploy to the server over SSH whenever a pull request is merged into main.
+# Tests don't rerun here: main only accepts pull requests that passed CI (ci.yml).
+#
+# Needs these secrets in the "production" environment
+# (Settings → Environments → production). See README → CI/CD for setup.
+#   DEPLOY_HOST         server public IP
+#   DEPLOY_SSH_KEY      private key whose public half is pinned to deploy.sh
+#   DEPLOY_KNOWN_HOSTS  the server's host key line, so SSH can verify it
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button: re-deploy main without a new commit
+
+permissions: {}
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' # manual runs can pick any branch; only main deploys
+    runs-on: ubuntu-latest
+    environment: production
+    # Never run two deploys at once; queue the newer one instead of cancelling.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+            echo "::error::Deploy secrets are missing. See README → CI/CD."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # The server's authorized_keys forces this key to run deploy/deploy.sh,
+          # so no remote command is passed here.
+          ssh -T -i ~/.ssh/deploy_key \
+              -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=20 \
+              "botuser@$DEPLOY_HOST"
