@@ -44,7 +44,7 @@ def add_posted_story(title: str, market: str):
         )
 
 
-def recent_posted_stories(market: str = None, hours: int = 48, limit: int = 25):
+def recent_posted_stories(market: str = None, hours: int = 48, limit: int = 100):
     """Titles posted in the last `hours`, newest first.
 
     Pass market=None to get titles across ALL channels (used for dedup, since

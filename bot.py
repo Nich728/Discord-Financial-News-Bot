@@ -19,7 +19,7 @@ from discord.ext import commands
 
 import config
 from scheduler import setup_scheduler
-from services import analysis, market_context, news, prices, publisher, technical
+from services import jev, news, prices, publisher, technical
 from storage import db
 
 
@@ -28,7 +28,7 @@ def force_ipv4():
 
     On IPv4-only hosts (a droplet without IPv6), some feeds resolve to an IPv6
     address first and fail to connect ("Network is unreachable"). Constraining
-    getaddrinfo to AF_INET makes all connections — feeds, Discord, Anthropic,
+    getaddrinfo to AF_INET makes all connections — feeds, Discord, Jev,
     yfinance, CoinGecko — use IPv4. Applied before any network call.
     """
     _orig = socket.getaddrinfo
@@ -103,18 +103,10 @@ async def news_cmd(interaction: discord.Interaction, market: app_commands.Choice
     if not articles:
         await interaction.followup.send("No news found right now — try again shortly.")
         return
-    market_ctx = await asyncio.to_thread(market_context.build_context)
-    sent = 0
     for article in articles[:3]:
-        result = await asyncio.to_thread(analysis.analyze_article, article, market_ctx)
-        if result is None:
-            continue  # analysis unavailable (e.g. API overloaded) — skip it
-        await interaction.followup.send(embed=publisher.build_news_embed(article, result))
-        sent += 1
-    if sent == 0:
+        jev_result = await asyncio.to_thread(jev.classify, article)
         await interaction.followup.send(
-            "Couldn't analyze the latest headlines right now (the API may be "
-            "temporarily overloaded). Try again in a minute."
+            embed=publisher.build_news_embed(article, jev_result)
         )
 
 
@@ -169,13 +161,12 @@ async def tickernews(
     except Exception:  # noqa: BLE001
         pass
 
-    # Fetch a few extra (free lexical dedup already applied), then run the
-    # cheap LLM semantic dedup, then trim to the display count.
+    # Fetch a few extra (free lexical dedup already applied), then let Jev drop
+    # reworded copies until there are enough to display.
     articles = await asyncio.to_thread(
         news.fetch_ticker_news, base, name, market_value, 48, 15
     )
-    articles = await asyncio.to_thread(analysis.dedupe_headlines, articles)
-    articles = articles[:8]
+    articles = await asyncio.to_thread(jev.dedupe_headlines, articles, 8)
     display = (
         f"{name} ({base.upper()})"
         if name and name.upper() != base.upper()

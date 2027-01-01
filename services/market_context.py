@@ -1,12 +1,11 @@
-"""Live market snapshot fed to the Stage 2 prompt.
+"""Live market snapshot, formatted as text for an LLM prompt.
 
-The model has no live data of its own, so "how does this news affect the market
-right now" needs real figures supplied. This pulls a small set of macro
+Not used by the news pipeline; kept for the planned /research command. The model
+has no live data of its own, so it needs real figures supplied. This pulls a small set of macro
 indicators from Yahoo Finance (free, same source as /price) plus the stories the
 bot recently posted, and formats them as plain text for the prompt.
 
-Cached for 10 minutes so one poll (three markets, several articles) fetches
-the data once. Synchronous — call via asyncio.to_thread.
+Cached for 10 minutes. Synchronous — call via asyncio.to_thread.
 """
 import time
 from datetime import datetime

@@ -1,7 +1,7 @@
 """Cheap, free keyword gate run before any LLM call.
 
 Decides whether an article's headline/snippet is even worth an impact rating,
-so we don't spend a Claude call on obviously-routine news. Uses word-boundary
+so we don't spend a Jev call on obviously-routine news. Uses word-boundary
 matching so "war" doesn't match "warehouse".
 """
 import re

@@ -6,7 +6,7 @@ load_dotenv()
 
 # ---- Required ----
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
+TYPESAFE_API_KEY = os.getenv("TYPESAFE_API_KEY")  # Jev: impact, channel, duplicates
 
 # ---- Optional news / price API keys ----
 NEWSAPI_KEY = os.getenv("NEWSAPI_KEY")
@@ -35,21 +35,18 @@ MAX_ARTICLES_PER_POLL = int(os.getenv("MAX_ARTICLES_PER_POLL", "3"))
 MAX_SCAN_PER_POLL = int(os.getenv("MAX_SCAN_PER_POLL", "15"))
 # Only auto-push articles at or above this impact: "high", "medium", or "low".
 MIN_IMPACT = os.getenv("MIN_IMPACT", "high").lower()
-ANALYSIS_MODEL = os.getenv("ANALYSIS_MODEL", "claude-haiku-4-5")
+# How sure Jev must be (0-1) before a story is hidden as a repeat. Lower hides
+# more repeats but risks hiding real news; see duplicates.log for the scores.
+DUPLICATE_MIN_CONFIDENCE = float(os.getenv("DUPLICATE_MIN_CONFIDENCE", "0.7"))
 DB_PATH = os.getenv("DB_PATH", "bot.db")
 
 # Force all DNS resolution to IPv4. Set true on IPv4-only hosts (e.g. a droplet
 # without IPv6) where some feeds resolve to IPv6 first and fail to connect.
 FORCE_IPV4 = os.getenv("FORCE_IPV4", "false").lower() in ("1", "true", "yes")
 
-# Jev (TypeSafe) shadow trial: rate each candidate with Jev alongside Haiku and
-# post if EITHER says it clears the bar. Needs TYPESAFE_API_KEY in .env and
-# Python >= 3.10 (for typesafe-sdk). Set false to go back to Haiku alone.
-JEV_ENABLED = os.getenv("JEV_ENABLED", "true").lower() in ("1", "true", "yes")
-
 # ---- Gate audit (QA: catch important articles the keyword gate dropped) ----
 # When true, gate-dropped articles ALSO get classified so the bot warns you if
-# any were actually high-impact (i.e. a keyword is missing). Costs extra LLM
+# any were actually high-impact (i.e. a keyword is missing). Costs extra Jev
 # calls, so enable it temporarily to tune PREFILTER_KEYWORDS, then turn it off.
 AUDIT_GATE = os.getenv("AUDIT_GATE", "false").lower() in ("1", "true", "yes")
 # Max gate-dropped articles to audit per market per poll (bounds the extra cost).
@@ -137,12 +134,12 @@ MARKETS = ("us", "id", "crypto")
 
 
 def validate():
-    """Fail fast if the two must-have credentials are missing."""
+    """Fail fast if any of the must-have credentials are missing."""
     missing = [
         name
         for name, value in (
             ("DISCORD_BOT_TOKEN", DISCORD_BOT_TOKEN),
-            ("ANTHROPIC_API_KEY", ANTHROPIC_API_KEY),
+            ("TYPESAFE_API_KEY", TYPESAFE_API_KEY),
         )
         if not value
     ]
