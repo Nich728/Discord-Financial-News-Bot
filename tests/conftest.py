@@ -1,13 +1,10 @@
 """Shared test setup.
 
-Env defaults are set before any bot module is imported, so importing
-services.analysis (which builds an Anthropic client at import time) works
-without real keys. setdefault keeps any value already in the environment.
+Env defaults are set before any bot module is imported. setdefault keeps any value already in the environment.
 Tests never make network calls.
 """
 import os
 
-os.environ.setdefault("ANTHROPIC_API_KEY", "test-key")
 os.environ.setdefault("DISCORD_BOT_TOKEN", "test-token")
 
 import pytest  # noqa: E402

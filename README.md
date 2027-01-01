@@ -23,8 +23,8 @@ Discord channels — plus on-demand price and technical-rating commands.
 Each poll runs a funnel designed to spend as little as possible:
 
 ```
-Fetch RSS  →  Keyword gate  →  Jev: impact + channel  →  Haiku: duplicates  →  post
- (free)         (free)           (per article)            (1 call, hits only)
+Fetch RSS  →  Keyword gate  →  Jev: impact + channel  →  Jev: duplicates  →  post
+ (free)         (free)           (per article)          (per passing article)
 ```
 
 1. **Keyword gate** (`services/prefilter.py`) — a local word-boundary match against
@@ -32,7 +32,9 @@ Fetch RSS  →  Keyword gate  →  Jev: impact + channel  →  Haiku: duplicates
 2. **Jev** (`services/jev.py`) — rates each survivor `high`/`medium`/`low` and picks its
    channel. Only articles meeting `MIN_IMPACT` (`TRUSTED_MIN_IMPACT` for trusted sources)
    continue. If Jev is unavailable, articles wait and are retried next poll.
-3. **Duplicates** — **one** batched Claude call drops stories already posted by another outlet.
+3. **Duplicates** — Jev compares each passing headline with the stories posted in the last
+   48 hours (up to 100) and drops it if one covers the same event, even in the other language.
+   Dropped stories go to `duplicates.log` with the story they matched and Jev's confidence.
 
 Each post is the linked headline, with the source and Jev's ratings in the footer.
 
@@ -50,8 +52,7 @@ Each poll logs the funnel:
 | US + IDX prices | yfinance (Yahoo Finance) | No |
 | Crypto prices | CoinGecko | No (optional key for higher limits) |
 | News | Outlet RSS + **Google News RSS search** (incl. Bloomberg via `site:` filter) | **No** |
-| Impact + channel | Jev | Yes (TypeSafe) |
-| Duplicate detection | Claude (Haiku by default) | Yes (Anthropic) |
+| Impact, channel, duplicates | Jev | Yes (TypeSafe) |
 | Technical rating | TradingView via `tradingview-ta` (unofficial) | No |
 
 News requires **no API keys** — Google News RSS provides keyword-scoped, real-time results
@@ -70,7 +71,7 @@ across many outlets with no rate limits.
    ```powershell
    copy .env.example .env
    ```
-   Required: `DISCORD_BOT_TOKEN`, `ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY`, and the three `CHANNEL_ID_*` values.
+   Required: `DISCORD_BOT_TOKEN`, `TYPESAFE_API_KEY`, and the three `CHANNEL_ID_*` values.
 
 3. **Run the bot:**
    ```powershell
@@ -92,7 +93,7 @@ then polls on the configured interval.
 | `PREFILTER_KEYWORDS` | built-in list | Optional comma-separated override |
 | `AUDIT_GATE` | `false` | QA mode — see below |
 | `AUDIT_MAX` | 10 | Max gate-dropped articles audited per market per poll |
-| `ANALYSIS_MODEL` | `claude-haiku-4-5` | Claude model for duplicate detection |
+| `DUPLICATE_MIN_CONFIDENCE` | 0.7 | How sure Jev must be to hide a repeat. Raise it if real news gets hidden, lower it if repeats get through |
 | `DB_PATH` | `bot.db` | SQLite file for de-dup + watchlist |
 
 ### Tuning the keyword gate (`AUDIT_GATE`)
@@ -272,9 +273,9 @@ pass before merging* → select **test**, so a PR with failing tests can't be me
   brand-new stories after that.
 - **Feeds and queries** live at the top of `services/news.py` — add outlets with a
   `site:example.com` Google News query, or drop in more RSS URLs.
-- **Cost:** with the gate + two-stage funnel, typical spend is a few dollars a month on
-  Haiku. Watch the `gate-dropped` vs `passed` counts to see the savings.
-- **Timeouts:** every feed request (15s) and LLM call (60s) is bounded so one dead server
+- **Cost:** Jev is the only paid service. Watch the `gate-dropped` vs `rated` counts to see
+  what the keyword gate saves.
+- **Timeouts:** every feed request (15s) and Jev call (15s) is bounded so one dead server
   can't stall the scheduler.
 
 _Informational only — not financial advice._
@@ -289,8 +290,7 @@ services/
   prices.py         # yfinance + CoinGecko
   news.py           # outlet RSS + Google News RSS aggregation
   prefilter.py      # free keyword gate
-  jev.py            # Jev: impact rating + channel
-  analysis.py       # Claude: duplicate detection
+  jev.py            # Jev: impact rating, channel, duplicate detection
   technical.py      # TradingView rating (optional)
   publisher.py      # Discord embeds
 storage/

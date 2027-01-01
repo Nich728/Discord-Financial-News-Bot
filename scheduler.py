@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 import config
-from services import analysis, jev, news, prefilter, publisher
+from services import jev, news, prefilter, publisher
 from storage import db
 
 IMPACT_RANK = {"low": 1, "medium": 2, "high": 3}
@@ -76,34 +76,29 @@ async def poll_market(bot, market: str):
 
     posted = 0
     duplicates = 0
-    flags = []
-    if hits:
-        # ONE batched Haiku call flags articles covering a story we already
-        # posted (in any channel, since articles route by topic) or another hit.
-        recent = await asyncio.to_thread(db.recent_posted_stories, None)
-        flags = await asyncio.to_thread(
-            analysis.flag_duplicates, [a for a, _ in hits], recent
-        )
-        if flags is None:
-            print(
-                f"[scheduler] {market}: duplicate check failed — retrying "
-                f"{len(hits)} article(s) next poll"
-            )
-            flags = []
+    for article, jev_result in hits:
+        if posted >= config.MAX_ARTICLES_PER_POLL:
+            break  # the rest stay unseen, so they get their turn next poll
 
-    for (article, jev_result), is_duplicate in zip(hits, flags):
-        if is_duplicate:
+        # Compare with everything posted recently in any channel (articles route
+        # by topic). Re-read each time so stories posted this poll count too.
+        recent = await asyncio.to_thread(db.recent_posted_stories)
+        duplicate = await asyncio.to_thread(
+            jev.find_duplicate, article["title"], recent
+        )
+        if duplicate is None:
+            continue  # call failed — retry next poll
+        if duplicate["match"]:
             duplicates += 1
             db.mark_seen(article["url"])
             _log_to_file(
                 DUPLICATES_LOG,
                 f"[{market}] \"{article['title']}\" "
-                f"({article.get('source', '?')})",
+                f"({article.get('source', '?')}) matches "
+                f"\"{duplicate['match']}\" ({duplicate['confidence']:.2f})",
                 article.get("url", ""),
             )
             continue
-        if posted >= config.MAX_ARTICLES_PER_POLL:
-            continue  # stays unseen, so it gets its turn next poll
 
         # Route to the channel matching the article's actual topic, not the
         # feed it came from (so e.g. a crypto story from an Indonesian feed

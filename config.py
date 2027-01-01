@@ -6,8 +6,7 @@ load_dotenv()
 
 # ---- Required ----
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
-TYPESAFE_API_KEY = os.getenv("TYPESAFE_API_KEY")  # Jev: rates impact + picks channel
+TYPESAFE_API_KEY = os.getenv("TYPESAFE_API_KEY")  # Jev: impact, channel, duplicates
 
 # ---- Optional news / price API keys ----
 NEWSAPI_KEY = os.getenv("NEWSAPI_KEY")
@@ -36,7 +35,9 @@ MAX_ARTICLES_PER_POLL = int(os.getenv("MAX_ARTICLES_PER_POLL", "3"))
 MAX_SCAN_PER_POLL = int(os.getenv("MAX_SCAN_PER_POLL", "15"))
 # Only auto-push articles at or above this impact: "high", "medium", or "low".
 MIN_IMPACT = os.getenv("MIN_IMPACT", "high").lower()
-ANALYSIS_MODEL = os.getenv("ANALYSIS_MODEL", "claude-haiku-4-5")
+# How sure Jev must be (0-1) before a story is hidden as a repeat. Lower hides
+# more repeats but risks hiding real news; see duplicates.log for the scores.
+DUPLICATE_MIN_CONFIDENCE = float(os.getenv("DUPLICATE_MIN_CONFIDENCE", "0.7"))
 DB_PATH = os.getenv("DB_PATH", "bot.db")
 
 # Force all DNS resolution to IPv4. Set true on IPv4-only hosts (e.g. a droplet
@@ -138,7 +139,6 @@ def validate():
         name
         for name, value in (
             ("DISCORD_BOT_TOKEN", DISCORD_BOT_TOKEN),
-            ("ANTHROPIC_API_KEY", ANTHROPIC_API_KEY),
             ("TYPESAFE_API_KEY", TYPESAFE_API_KEY),
         )
         if not value
